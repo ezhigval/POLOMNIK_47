@@ -140,6 +140,18 @@ async function main() {
   );
 
   const bookingId = booking.body.data.booking_id;
+  async function changeStatus(id, status) {
+    return request(`/management/bookings/${id}/status`, {
+      method: "PATCH",
+      headers: adminHeaders,
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  const invalidClose = await changeStatus(bookingId, "COMPLETED");
+  assert(invalidClose.response.status === 422, "NEW must not transition directly to COMPLETED");
+  assert(invalidClose.body?.error?.message === "Нельзя изменить статус заявки", "invalid transition must return a readable error");
+
   const statusUpdate = await request(`/management/bookings/${bookingId}/status`, {
     method: "PATCH",
     headers: adminHeaders,
@@ -147,6 +159,34 @@ async function main() {
   });
   assert(statusUpdate.response.ok, "update booking status failed");
   assert(statusUpdate.body.data.status === "CONTACTED", "expected CONTACTED status");
+
+  for (const status of ["CONFIRMED", "COMPLETED", "COMPLETED"]) {
+    const changed = await changeStatus(bookingId, status);
+    assert(changed.response.ok && changed.body.data.status === status, `expected ${status} status`);
+  }
+  const reopen = await changeStatus(bookingId, "CONTACTED");
+  assert(reopen.response.status === 422, "completed booking must not reopen");
+
+  const secondBooking = await request("/bookings", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({
+      tour_id: tourId,
+      name: "Smoke Cancellation",
+      phone: "+79990000001",
+      people_count: 1,
+      consent_personal_data: true,
+    }),
+  });
+  assert(secondBooking.response.status === 201, "create cancellation test booking failed");
+  const cancelledId = secondBooking.body.data.booking_id;
+  const cancelled = await changeStatus(cancelledId, "CANCELLED");
+  assert(cancelled.response.ok && cancelled.body.data.status === "CANCELLED", "expected CANCELLED status");
+  const reopenCancelled = await changeStatus(cancelledId, "CONTACTED");
+  assert(reopenCancelled.response.status === 422, "cancelled booking must not reopen");
 
   const myBookings = await request("/me/bookings", {
     headers: { Authorization: `Bearer ${authToken}` },
