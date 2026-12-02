@@ -125,9 +125,20 @@ export async function deleteTourAction(formData: FormData) {
   revalidatePath("/management/tours");
 }
 
-export async function updateBookingStatusAction(id: string, status: string) {
-  await updateManagementBookingStatus(id, status);
+export async function updateBookingStatusAction(id: string, status: string): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  try {
+    await updateManagementBookingStatus(id, status);
+  } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      return { ok: false, error: error.message };
+    }
+    console.error("Booking status update failed", error instanceof ApiError ? error.code : "UNKNOWN_ERROR");
+    return { ok: false, error: "Не удалось подтвердить изменение статуса. Обновите страницу и проверьте заявку." };
+  }
   revalidatePath("/management/bookings");
+  return { ok: true };
 }
 
 export async function updateBookingPaymentStatusAction(id: string, paymentStatus: string) {
